@@ -1,10 +1,10 @@
 """
     PeriodicHMM([a, ]A, B) -> PeriodicHMM
 
-Build an PeriodicHMM with transition matrix `A(t)` and observation distributions `B(t)`.  
-If the initial state distribution `a` is not specified, a uniform distribution is assumed. 
+Build an PeriodicHMM with transition matrix `A(t)` and observation distributions `B(t)`.
+If the initial state distribution `a` is not specified, a uniform distribution is assumed.
 
-Observations distributions can be of different types (for example `Normal` and `Exponential`),  
+Observations distributions can be of different types (for example `Normal` and `Exponential`),
 but they must be of the same dimension.
 
 Alternatively, `B(t)` can be an emission matrix where `B[i,j,t]` is the probability of observing symbol `j` in state `i`.
@@ -22,24 +22,31 @@ using Distributions, PeriodicHiddenMarkovModels
 # hmm = PeriodicHMM([0.9 0.1; 0.1 0.9], [Normal(0,1) Normal(10,1); Normal(-10,1), Normal(10,2)])
 ```
 """
-abstract type AbstractPeriodicHMM{F<:VariateForm} end
+abstract type AbstractPeriodicHMM end
 
-struct PeriodicHMM{F,T} <: AbstractPeriodicHMM{F}
+variate_form(x::Distribution{F}) where {F} = F
+
+struct PeriodicHMM{F, T, D} <: AbstractPeriodicHMM
     a::Vector{T}
     A::Array{T,3}
-    B::Matrix{<:Distribution{F}}
-    PeriodicHMM{F,T}(a, A, B) where {F,T} = assert_hmm(a, A, B) && new(a, A, B)
+    B::Matrix{D}
+    function PeriodicHMM{T, D}(a, A, B) where {T, D}
+        assert_hmm(a, A, B)
+        F = variate_form(B[1, 1])
+        new{F, T, D}(a, A, B)
+    end
+end
+PeriodicHMM(a::AbstractVector, A::AbstractArray, B::AbstractMatrix) = PeriodicHMM(a, A, B)
+
+function PeriodicHMM(A::AbstractArray{<:Any,3}, B::AbstractMatrix)
+    init = ones(size(A, 1)) ./ size(A, 1)
+    return PeriodicHMM(init, A, B)
 end
 
-PeriodicHMM(a::AbstractVector{T}, A::AbstractArray{T,3}, B::AbstractMatrix{<:Distribution{F}}) where {F,T} =
-    PeriodicHMM{F,T}(a, A, B)
-
-PeriodicHMM(A::AbstractArray{T,3}, B::AbstractMatrix{<:Distribution{F}}) where {F,T} =
-    PeriodicHMM{F,T}(ones(size(A, 1)) ./ size(A, 1), A, B)
-
-function PeriodicHMM(a::AbstractVector{T}, A::AbstractArray{T,3}, B::AbstractArray{T,3}) where {T}
-    ν = map((i, t) -> Categorical(B[i, :, t]), Iterators.product(OneTo(size(B, 1)), OneTo(size(B, 3))))
-    PeriodicHMM{Univariate,T}(a, A, ν)
+function PeriodicHMM(a::AbstractVector, A::AbstractArray{<:Any,3}, B::AbstractArray{<:Any,3})
+    all_it = Iterators.product(axes(B, 2), axes(B, 3))
+    B2 = [Categorical(B[i, :, t]) for (i, t) in all_it]
+    PeriodicHMM(a, A, B2)
 end
 
 function assert_hmm(hmm::PeriodicHMM)
@@ -63,7 +70,7 @@ end
 
 rand(hmm::AbstractPeriodicHMM, N::Integer; kwargs...) = rand(GLOBAL_RNG, hmm, N; kwargs...)
 
-rand(rng::AbstractRNG, hmm::AbstractPeriodicHMM, N::Integer; kwargs...) = rand(rng, hmm, n_to_t(N, size(hmm, 3)); kwargs...)    
+rand(rng::AbstractRNG, hmm::AbstractPeriodicHMM, N::Integer; kwargs...) = rand(rng, hmm, n_to_t(N, size(hmm, 3)); kwargs...)
 
 function rand(
     rng::AbstractRNG,
@@ -86,9 +93,9 @@ end
 
 rand(hmm::AbstractPeriodicHMM, n2t::AbstractVector{<:Integer}; kwargs...) = rand(GLOBAL_RNG, hmm, n2t; kwargs...)
 
-function rand(rng::AbstractRNG, 
-    hmm::PeriodicHMM{Univariate}, 
-    z::AbstractVector{<:Integer}, 
+function rand(rng::AbstractRNG,
+    hmm::PeriodicHMM{Univariate},
+    z::AbstractVector{<:Integer},
     n2t::AbstractVector{<:Integer}
 )
     y = Vector{eltype(eltype(hmm.B))}(undef, length(z)) #! Change compare to HHMBase where Vector{Float64} is used
